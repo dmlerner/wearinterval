@@ -1,0 +1,8 @@
+.gradle
+app/build
+build
+screenshots
+gradle-local.properties
+*.apk
+*.log
+*.tmp

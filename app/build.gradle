@@ -1,0 +1,202 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+    id 'io.gitlab.arturbosch.detekt'
+}
+
+def keystorePropertiesFile = rootProject.file("keystore.properties")
+def keystoreProperties = new Properties()
+if (keystorePropertiesFile.exists()) {
+    keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
+}
+
+android {
+    namespace 'com.alexdoe.wearinterval'
+    compileSdk 35
+    
+    sourceSets {
+        main {
+            kotlin.srcDirs = ['src/main/kotlin']
+        }
+    }
+
+    defaultConfig {
+        applicationId "com.alexdoe.wearinterval"
+        minSdk 30
+        targetSdk 35
+        versionCode 4
+        versionName "0.1.1"
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        release {
+            if (keystorePropertiesFile.exists()) {
+                keyAlias keystoreProperties['KEY_ALIAS']
+                keyPassword keystoreProperties['KEY_PASSWORD']
+                storeFile rootProject.file(keystoreProperties['STORE_FILE'])
+                storePassword keystoreProperties['STORE_PASSWORD']
+            }
+        }
+    }
+    
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            signingConfig signingConfigs.release
+        }
+        debug {
+            minifyEnabled false
+            debuggable true
+        }
+    }
+    
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    
+    kotlinOptions {
+        jvmTarget = '17'
+        freeCompilerArgs += [
+            '-opt-in=kotlin.RequiresOptIn',
+            '-opt-in=androidx.compose.foundation.ExperimentalFoundationApi',
+            '-opt-in=androidx.wear.compose.material.ExperimentalWearMaterialApi'
+        ]
+        allWarningsAsErrors = false // Set to true to fail build on warnings
+    }
+    
+    buildFeatures {
+        compose true
+    }
+    
+    composeOptions {
+        kotlinCompilerExtensionVersion = '1.5.15'
+    }
+}
+
+detekt {
+    buildUponDefaultConfig = true
+    config.setFrom("$rootDir/detekt-config.yml")
+    parallel = true
+}
+
+// Custom task to enforce architectural constraints
+tasks.register('checkArchitecturalConstraints') {
+    description = 'Checks architectural patterns and prevents common antipatterns'
+    group = 'verification'
+    
+    doLast {
+        def allowedFiles = [
+            'data/PreferencesManager.kt',
+            'data/TimerRepositoryImpl.kt', 
+            'timer/NotificationManager.kt',
+            'di/AppModule.kt',
+            'WearIntervalComplicationService.kt'
+        ]
+        
+        def violations = []
+        
+        fileTree(dir: 'src/main/kotlin', include: '**/*.kt').each { file ->
+            def relativePath = file.path.substring(file.path.indexOf('src/main/kotlin/') + 'src/main/kotlin/'.length())
+            def fileContent = file.text
+            def isAllowed = allowedFiles.any { allowedFile -> 
+                relativePath.endsWith(allowedFile) 
+            }
+            
+            // Check 1: PreferencesManager usage constraints
+            if (!isAllowed && fileContent.contains('PreferencesManager')) {
+                violations.add("❌ ARCHITECTURAL VIOLATION: $relativePath uses PreferencesManager but is not in allowed files list")
+            }
+            
+            // Check 2: Remember antipatterns - ban business data in remember state
+            if (relativePath.contains('ui/screens/') && !relativePath.contains('Test')) {
+                // Ban storing any config/timer/business data in remember state
+                def bannedPatterns = [
+                    'mutableStateOf(config': 'config data belongs in ViewModel',
+                    'mutableStateOf(timer': 'timer data belongs in ViewModel', 
+                    'mutableStateOf(current': 'current state belongs in ViewModel'
+                ]
+                
+                bannedPatterns.each { pattern, reason ->
+                    if (fileContent.contains(pattern)) {
+                        violations.add("❌ REMEMBER ANTIPATTERN: $relativePath - $reason")
+                    }
+                }
+            }
+        }
+        
+        if (!violations.empty) {
+            violations.each { println it }
+            def errorMsg = "\n🚨 ARCHITECTURAL CONSTRAINT VIOLATIONS FOUND!\n\n"
+            errorMsg += "• PreferencesManager should only be used in data layer files\n"
+            errorMsg += "• UI screens should use ViewModel for business data, not remember state\n"
+            errorMsg += "• Multiple remember states indicate missing state consolidation\n\n"
+            errorMsg += "Allowed PreferencesManager files: ${allowedFiles.join(', ')}\n"
+            throw new GradleException(errorMsg)
+        } else {
+            println "✅ ARCHITECTURAL CONSTRAINTS PASSED: Clean architecture patterns enforced"
+        }
+    }
+}
+
+// Run architectural checks before compilation
+tasks.whenTaskAdded { task ->
+    if (task.name.startsWith('compile') && task.name.contains('Kotlin')) {
+        task.dependsOn 'checkArchitecturalConstraints'
+    }
+}
+
+dependencies {
+    detektPlugins("io.gitlab.arturbosch.detekt:detekt-formatting:1.23.6")
+    
+    // Compose BOM
+    implementation platform('androidx.compose:compose-bom:2024.12.01')
+    
+    // Compose for Wear OS - Only what we need
+    implementation 'androidx.wear.compose:compose-material:1.3.0'
+    implementation 'androidx.wear.compose:compose-foundation:1.3.0'
+    
+    // Activity Compose
+    implementation 'androidx.activity:activity-compose:1.8.2'
+    
+    // Compose dependencies
+    implementation 'androidx.compose.ui:ui'
+    implementation 'androidx.compose.runtime:runtime'
+    implementation 'androidx.compose.material:material-icons-extended'
+    
+    // Lifecycle & ViewModel
+    implementation 'androidx.lifecycle:lifecycle-viewmodel-compose:2.7.0'
+    implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.7.0'
+    
+    // Core
+    implementation 'androidx.core:core-ktx:1.12.0'
+    
+    // Tiles
+    implementation 'androidx.wear.tiles:tiles:1.3.0'
+    implementation 'androidx.wear.protolayout:protolayout:1.3.0'
+    implementation 'androidx.wear.protolayout:protolayout-material:1.3.0'
+    implementation 'androidx.wear.protolayout:protolayout-expression:1.3.0'
+    
+    // Complications
+    implementation 'androidx.wear.watchface:watchface-complications-data-source:1.2.1'
+    implementation 'androidx.wear.watchface:watchface-complications-data-source-ktx:1.2.1'
+    
+    // Testing
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'io.mockk:mockk:1.13.5'
+    implementation 'com.google.guava:guava:31.1-android'
+    
+    // Android Test dependencies
+    androidTestImplementation 'androidx.test.ext:junit:1.1.5'
+    androidTestImplementation 'androidx.test.espresso:espresso-core:3.5.1'
+    androidTestImplementation platform('androidx.compose:compose-bom:2024.12.01')
+    androidTestImplementation 'androidx.compose.ui:ui-test-junit4'
+    debugImplementation 'androidx.compose.ui:ui-test-manifest'
+    
+    // Debug
+    debugImplementation 'androidx.compose.ui:ui-tooling'
+    debugImplementation 'androidx.compose.ui:ui-tooling-preview'
+}

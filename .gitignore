@@ -1,0 +1,41 @@
+# JDK files - NEVER commit these!
+jdk-*/
+jdk/
+*.tar.gz
+
+# Built application files
+*.apk
+*.aar
+*.ap_
+*.aab
+
+# Gradle files
+.gradle/
+build/
+
+# Local configuration file
+local.properties
+
+# Keystore files - NEVER commit these\!
+*.jks
+*.keystore
+keystore.properties
+keystore-password.txt
+keystore-info.txt
+
+# IDE files
+*.iml
+.idea/
+
+# Screenshots
+screenshot*.png
+
+# Python
+*.pyc
+__pycache__/
+*.sh
+*.png
+app/lint.xml
+detekt-config.yml
+
+.github-share-export
